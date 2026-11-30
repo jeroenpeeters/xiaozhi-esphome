@@ -2,15 +2,17 @@ substitutions:
   name: esphome-web-0bac48
   friendly_name: Xiaozhi Ball V2
 
-  imagemodel: "Jarvis" # (options are: Alfred,Astrobot,Casita,Dory,EVE,Eyes,Girl1,GLaDOS,Guy1,Guy2,Harley,Jarvis,Mario,Prime,Robot,Robotgirl)
+  imagemodel: "Gaby" # (options are: Alfred,Astrobot,Casita,Cybergirl,Dory,EVE,Eyes,Gaby (240x240 only),Girl1,GLaDOS,Guy1,Guy2,Harley,Jarvis,Mario,Max,Prime,Robot,Robotgirl)
 
-  loading_illustration_file: https://github.com/RealDeco/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/loading.png
-  idle_illustration_file: https://github.com/RealDeco/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/idle.png
-  listening_illustration_file: https://github.com/RealDeco/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/listening.png
-  thinking_illustration_file: https://github.com/RealDeco/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/thinking.png
-  replying_illustration_file: https://github.com/RealDeco/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/replying.png
-  error_illustration_file: https://github.com/RealDeco/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/error.png
-  timer_finished_illustration_file: https://github.com/RealDeco/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/timer_finished.png
+  loading_illustration_file: https://github.com/jeroenpeeters/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/loading.png
+  idle_illustration_file: https://github.com/jeroenpeeters/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/idle.png
+  # Idle "blink" frame, shown briefly at random. Only Gaby has a blink.png; for other characters set this to the idle_illustration_file URL.
+  blink_illustration_file: https://github.com/jeroenpeeters/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/blink.png
+  listening_illustration_file: https://github.com/jeroenpeeters/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/listening.png
+  thinking_illustration_file: https://github.com/jeroenpeeters/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/thinking.png
+  replying_illustration_file: https://github.com/jeroenpeeters/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/replying.png
+  error_illustration_file: https://github.com/jeroenpeeters/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/error.png
+  timer_finished_illustration_file: https://github.com/jeroenpeeters/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/timer_finished.png
 
   loading_illustration_background_color: "000000"
   idle_illustration_background_color: "000000"
@@ -36,6 +38,17 @@ substitutions:
   font_glyphsets: "GF_Latin_Core"
   # for Greek use "Noto Sans" for other languages use a compatible font family
   font_family: Figtree
+
+# Randomly trigger a blink on the idle page (~1 in 5 chance each second)
+interval:
+  - interval: 1s
+    then:
+      - if:
+          condition:
+            # Only while the idle page is shown, so a pending blink isn't flashed when returning to idle
+            lambda: 'return id(voice_assistant_phase) == ${voice_assist_idle_phase_id} && !id(init_in_progress) && random_uint32() % 5 == 0;'
+          then:
+            - lambda: 'id(blink_active) = true;'
 
 esphome:
   name: ${name}
@@ -686,6 +699,10 @@ select:
                         - micro_wake_word.start
 
 globals:
+  - id: blink_active
+    type: bool
+    restore_value: no
+    initial_value: 'false'
   - id: init_in_progress
     type: bool
     restore_value: false
@@ -708,6 +725,11 @@ globals:
     restore_value: false
 
 image:
+  - file: ${blink_illustration_file}
+    id: casita_blink
+    resize: 240x240
+    type: RGB
+    transparency: alpha_channel
   - file: ${error_illustration_file}
     id: casita_error
     resize: 240x240
@@ -836,7 +858,8 @@ display:
     reset_pin:
       number: 38
 #      inverted: false
-    update_interval: never
+    # Redraw periodically so the idle blink is shown (was: never)
+    update_interval: 500ms
     dimensions:
         height: 240
         width: 240
@@ -844,7 +867,12 @@ display:
       - id: idle_page
         lambda: |-
           it.fill(id(idle_color));
-          it.image((it.get_width() / 2), (it.get_height() / 2), id(casita_idle), ImageAlign::CENTER);
+          if (id(blink_active)) {
+            it.image((it.get_width() / 2), (it.get_height() / 2), id(casita_blink), ImageAlign::CENTER);
+            id(blink_active) = false;
+          } else {
+            it.image((it.get_width() / 2), (it.get_height() / 2), id(casita_idle), ImageAlign::CENTER);
+          }
           id(draw_timer_timeline).execute();
           id(draw_active_timer_widget).execute();
       - id: listening_page
