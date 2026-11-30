@@ -13,6 +13,11 @@ substitutions:
   idle_2_illustration_file: https://github.com/jeroenpeeters/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/idle_2.png
   idle_variant_ms: "3000"
   blink_ms: "250"
+  # Blink series: number of blinks and random pause between them
+  blink_count_min: "2"
+  blink_count_max: "4"
+  blink_pause_min_ms: "400"
+  blink_pause_max_ms: "1800"
   listening_illustration_file: https://github.com/jeroenpeeters/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/listening.png
   thinking_illustration_file: https://github.com/jeroenpeeters/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/thinking.png
   replying_illustration_file: https://github.com/jeroenpeeters/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/replying.png
@@ -437,16 +442,39 @@ voice_assistant:
     - script.execute: draw_display
 
 script:
-  # Show blink (60%), idle_1 (20%) or idle_2 (20%) for a moment, then back to the normal idle image.
+  # Pick an idle moment: 60% a blink series, 20% idle_1, 20% idle_2. Then back to the normal idle image.
+  # A blink series = blink_count_min..blink_count_max blinks with random pauses in between.
   - id: idle_variation
     mode: single
     then:
       - lambda: |-
           uint32_t roll = random_uint32() % 100;
-          id(idle_variant) = roll < 60 ? 3 : (roll < 80 ? 1 : 2);   // 3 = blink
-          ESP_LOGD("gaby", "Idle variation: %s", id(idle_variant) == 3 ? "blink" : (id(idle_variant) == 1 ? "idle_1" : "idle_2"));
-      - component.update: s3_box_lcd
-      - delay: !lambda 'return id(idle_variant) == 3 ? ${blink_ms} : ${idle_variant_ms};'
+          if (roll < 60) {
+            id(idle_variant) = 3;
+            id(blinks_left) = ${blink_count_min} + random_uint32() % (${blink_count_max} - ${blink_count_min} + 1);
+            ESP_LOGD("gaby", "Idle variation: blink x%d", id(blinks_left));
+          } else {
+            id(idle_variant) = roll < 80 ? 1 : 2;
+            ESP_LOGD("gaby", "Idle variation: idle_%d", id(idle_variant));
+          }
+      - if:
+          condition:
+            lambda: 'return id(idle_variant) == 3;'
+          then:
+            - while:
+                condition:
+                  lambda: 'return id(blinks_left) > 0;'
+                then:
+                  - lambda: 'id(idle_variant) = 3;'
+                  - component.update: s3_box_lcd
+                  - delay: ${blink_ms}ms
+                  # 4 = eyes open between blinks
+                  - lambda: 'id(idle_variant) = 4; id(blinks_left)--;'
+                  - component.update: s3_box_lcd
+                  - delay: !lambda 'return ${blink_pause_min_ms} + random_uint32() % (${blink_pause_max_ms} - ${blink_pause_min_ms} + 1);'
+          else:
+            - component.update: s3_box_lcd
+            - delay: ${idle_variant_ms}ms
       - lambda: 'id(idle_variant) = 0;'
       - component.update: s3_box_lcd
 
@@ -788,7 +816,11 @@ select:
                         - micro_wake_word.start
 
 globals:
-  # Idle variation currently shown: 0 = none, 1 = idle_1, 2 = idle_2, 3 = blink
+  # Idle variation currently shown: 0 = none, 1 = idle_1, 2 = idle_2, 3 = blink, 4 = open eyes during a blink series
+  - id: blinks_left
+    type: int
+    restore_value: no
+    initial_value: '0'
   - id: idle_variant
     type: int
     restore_value: no
@@ -973,12 +1005,12 @@ display:
             nullptr, id(casita_idle), id(casita_blink), id(casita_listening), id(casita_thinking),
             id(casita_replying), id(casita_error), id(casita_timer_finished), id(casita_initializing),
             id(casita_idle_1), id(casita_idle_2)};
-          esphome::image::Image *variant_images[] = {id(casita_idle), id(casita_idle_1), id(casita_idle_2), id(casita_blink)};
+          esphome::image::Image *variant_images[] = {id(casita_idle), id(casita_idle_1), id(casita_idle_2), id(casita_blink), id(casita_idle)};
           if (chosen.has_value() && *chosen > 0 && *chosen < 11) {
             it.image((it.get_width() / 2), (it.get_height() / 2), override_images[*chosen], ImageAlign::CENTER);
           } else {
             int v = id(idle_variant);
-            it.image((it.get_width() / 2), (it.get_height() / 2), variant_images[(v >= 0 && v <= 3) ? v : 0], ImageAlign::CENTER);
+            it.image((it.get_width() / 2), (it.get_height() / 2), variant_images[(v >= 0 && v <= 4) ? v : 0], ImageAlign::CENTER);
           }
           id(draw_timer_timeline).execute();
           id(draw_active_timer_widget).execute();
