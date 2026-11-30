@@ -307,7 +307,7 @@ media_player:
             # Ensure VA stops before moving on
             - if:
                 condition:
-                  - lambda: return id(wake_word_engine_location).current_option() == "In Home Assistant";
+                  - lambda: return id(wake_word_engine_location).active_index() == 0;
                 then:
                   - wait_until:
                       - not:
@@ -389,7 +389,7 @@ voice_assistant:
     # Restart only mWW if enabled; streaming wake words automatically restart
     - if:
         condition:
-          - lambda: return id(wake_word_engine_location).current_option() == "On device";
+          - lambda: return id(wake_word_engine_location).active_index() == 1;
         then:
           - lambda: id(va).set_use_wake_word(false);
           - micro_wake_word.start:
@@ -515,35 +515,47 @@ script:
   - id: fetch_first_active_timer
     then:
       - lambda: |
-          const auto timers = id(va).get_timers();
-          auto output_timer = timers.front();
-          for (auto &iterable_timer : timers) {
-            if (iterable_timer.is_active && iterable_timer.seconds_left <= output_timer.seconds_left) {
-              output_timer = iterable_timer;
+          const auto &timers = id(va).get_timers();
+          // Works with both old (map) and new (vector) ESPHome get_timers()
+          auto as_timer = [](const auto &e) -> const voice_assistant::Timer & {
+            if constexpr (std::is_same_v<std::decay_t<decltype(e)>, voice_assistant::Timer>) return e; else return e.second;
+          };
+          auto output_timer = as_timer(*timers.begin());
+          for (auto &entry : timers) {
+            const auto &t = as_timer(entry);
+            if (t.is_active && t.seconds_left <= output_timer.seconds_left) {
+              output_timer = t;
             }
           }
           id(global_first_active_timer) = output_timer;
   - id: check_if_timers_active
     then:
       - lambda: |
-          const auto timers = id(va).get_timers();
+          const auto &timers = id(va).get_timers();
+          // Works with both old (map) and new (vector) ESPHome get_timers()
+          auto as_timer = [](const auto &e) -> const voice_assistant::Timer & {
+            if constexpr (std::is_same_v<std::decay_t<decltype(e)>, voice_assistant::Timer>) return e; else return e.second;
+          };
           bool output = false;
-          if (timers.size() > 0) {
-            for (auto &iterable_timer : timers) {
-              if(iterable_timer.is_active) {
-                output = true;
-              }
+          for (auto &entry : timers) {
+            if (as_timer(entry).is_active) {
+              output = true;
             }
           }
           id(global_is_timer_active) = output;
   - id: fetch_first_timer
     then:
       - lambda: |
-          const auto timers = id(va).get_timers();
-          auto output_timer = timers.front();
-          for (auto &iterable_timer : timers) {
-            if (iterable_timer.seconds_left <= output_timer.seconds_left) {
-              output_timer = iterable_timer;
+          const auto &timers = id(va).get_timers();
+          // Works with both old (map) and new (vector) ESPHome get_timers()
+          auto as_timer = [](const auto &e) -> const voice_assistant::Timer & {
+            if constexpr (std::is_same_v<std::decay_t<decltype(e)>, voice_assistant::Timer>) return e; else return e.second;
+          };
+          auto output_timer = as_timer(*timers.begin());
+          for (auto &entry : timers) {
+            const auto &t = as_timer(entry);
+            if (t.seconds_left <= output_timer.seconds_left) {
+              output_timer = t;
             }
           }
           id(global_first_timer) = output_timer;
@@ -609,7 +621,7 @@ script:
             and:
               - not:
                   - voice_assistant.is_running:
-              - lambda: return id(wake_word_engine_location).current_option() == "On device";
+              - lambda: return id(wake_word_engine_location).active_index() == 1;
           then:
             - lambda: id(va).set_use_wake_word(false);
             - micro_wake_word.start:
@@ -618,7 +630,7 @@ script:
             and:
               - not:
                   - voice_assistant.is_running:
-              - lambda: return id(wake_word_engine_location).current_option() == "In Home Assistant";
+              - lambda: return id(wake_word_engine_location).active_index() == 0;
           then:
             - lambda: id(va).set_use_wake_word(true);
             - voice_assistant.start_continuous:
@@ -627,13 +639,13 @@ script:
     then:
       - if:
           condition:
-            lambda: return id(wake_word_engine_location).current_option() == "In Home Assistant";
+            lambda: return id(wake_word_engine_location).active_index() == 0;
           then:
             - lambda: id(va).set_use_wake_word(false);
             - voice_assistant.stop:
       - if:
           condition:
-            lambda: return id(wake_word_engine_location).current_option() == "On device";
+            lambda: return id(wake_word_engine_location).active_index() == 1;
           then:
             - micro_wake_word.stop:
   # Set the voice assistant phase to idle or muted, depending on if the software mute switch is activated
