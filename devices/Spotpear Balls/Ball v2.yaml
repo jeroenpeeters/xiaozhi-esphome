@@ -49,16 +49,16 @@ substitutions:
   # for Greek use "Noto Sans" for other languages use a compatible font family
   font_family: Figtree
 
-# Idle variation: ~1 in 5 chance each second (only while idle and nothing else is showing).
-# When it fires: 60% a short blink, 20% idle_1 and 20% idle_2 for a few seconds.
+# Idle animation: one moment directly after the other, so the plain idle image is never shown on its own.
+# Each moment: 60% a blink series (idle + blinks), 20% idle_1, 20% idle_2.
 interval:
-  - interval: 1s
+  - interval: 250ms
     then:
       - if:
           condition:
             lambda: |-
               return id(voice_assistant_phase) == ${voice_assist_idle_phase_id} && !id(init_in_progress)
-                && id(idle_variant) == 0 && random_uint32() % 5 == 0;
+                && !id(idle_variation).is_running();
           then:
             - script.execute: idle_variation
 
@@ -442,7 +442,7 @@ voice_assistant:
     - script.execute: draw_display
 
 script:
-  # Pick an idle moment: 60% a blink series, 20% idle_1, 20% idle_2. Then back to the normal idle image.
+  # Pick an idle moment: 60% a blink series, 20% idle_1, 20% idle_2. Started again right after it ends.
   # A blink series = blink_count_min..blink_count_max blinks with random pauses in between.
   - id: idle_variation
     mode: single
@@ -475,8 +475,7 @@ script:
           else:
             - component.update: s3_box_lcd
             - delay: ${idle_variant_ms}ms
-      - lambda: 'id(idle_variant) = 0;'
-      - component.update: s3_box_lcd
+      # No reset to the plain idle image here: the next moment starts right away and redraws.
 
   # Return the idle screen to automatic after a timed toon_afbeelding action
   - id: reset_image_override
