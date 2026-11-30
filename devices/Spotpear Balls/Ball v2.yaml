@@ -8,6 +8,10 @@ substitutions:
   idle_illustration_file: https://github.com/jeroenpeeters/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/idle.png
   # Idle "blink" frame, shown briefly at random. Only Gaby has a blink.png; for other characters set this to the idle_illustration_file URL.
   blink_illustration_file: https://github.com/jeroenpeeters/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/blink.png
+  # Alternative idle images, shown at random for idle_variant_ms milliseconds
+  idle_1_illustration_file: https://github.com/jeroenpeeters/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/idle_1.png
+  idle_2_illustration_file: https://github.com/jeroenpeeters/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/idle_2.png
+  idle_variant_ms: "3000"
   listening_illustration_file: https://github.com/jeroenpeeters/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/listening.png
   thinking_illustration_file: https://github.com/jeroenpeeters/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/thinking.png
   replying_illustration_file: https://github.com/jeroenpeeters/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/replying.png
@@ -39,16 +43,26 @@ substitutions:
   # for Greek use "Noto Sans" for other languages use a compatible font family
   font_family: Figtree
 
-# Randomly trigger a blink on the idle page (~1 in 5 chance each second)
+# Idle variation: ~1 in 5 chance each second (only while idle and nothing else is showing).
+# When it fires: 60% a short blink, 20% idle_1 and 20% idle_2 for a few seconds.
 interval:
   - interval: 1s
     then:
       - if:
           condition:
-            # Only while the idle page is shown, so a pending blink isn't flashed when returning to idle
-            lambda: 'return id(voice_assistant_phase) == ${voice_assist_idle_phase_id} && !id(init_in_progress) && random_uint32() % 5 == 0;'
+            lambda: |-
+              return id(voice_assistant_phase) == ${voice_assist_idle_phase_id} && !id(init_in_progress)
+                && !id(blink_active) && millis() >= id(idle_variant_until)
+                && random_uint32() % 5 == 0;
           then:
-            - lambda: 'id(blink_active) = true;'
+            - lambda: |-
+                uint32_t roll = random_uint32() % 100;
+                if (roll < 60) {
+                  id(blink_active) = true;                       // 60%: blink (one frame)
+                } else {
+                  id(idle_variant) = (roll < 80) ? 1 : 2;        // 20% idle_1, 20% idle_2
+                  id(idle_variant_until) = millis() + ${idle_variant_ms};
+                }
 
 esphome:
   name: ${name}
@@ -83,6 +97,27 @@ psram:
   speed: 80MHz
 
 api:
+  # Home Assistant action: esphome.<device>_toon_afbeelding
+  #   afbeelding: one of the "Gaby afbeelding" options (e.g. "Denken")
+  #   seconden:   back to "Automatisch" after this many seconds (0 = keep showing)
+  actions:
+    - action: toon_afbeelding
+      variables:
+        afbeelding: string
+        seconden: int
+      then:
+        - select.set:
+            id: image_override
+            option: !lambda 'return afbeelding;'
+        - if:
+            condition:
+              lambda: 'return seconden > 0;'
+            then:
+              - script.execute:
+                  id: reset_image_override
+                  seconden: !lambda 'return seconden;'
+            else:
+              - script.stop: reset_image_override
   on_client_connected:
     - script.execute: draw_display
   on_client_disconnected:
@@ -272,7 +307,7 @@ media_player:
             # Ensure VA stops before moving on
             - if:
                 condition:
-                  - lambda: return id(wake_word_engine_location).state == "In Home Assistant";
+                  - lambda: return id(wake_word_engine_location).current_option() == "In Home Assistant";
                 then:
                   - wait_until:
                       - not:
@@ -354,7 +389,7 @@ voice_assistant:
     # Restart only mWW if enabled; streaming wake words automatically restart
     - if:
         condition:
-          - lambda: return id(wake_word_engine_location).state == "On device";
+          - lambda: return id(wake_word_engine_location).current_option() == "On device";
         then:
           - lambda: id(va).set_use_wake_word(false);
           - micro_wake_word.start:
@@ -408,6 +443,17 @@ voice_assistant:
     - script.execute: draw_display
 
 script:
+  # Return the idle screen to automatic after a timed toon_afbeelding action
+  - id: reset_image_override
+    mode: restart
+    parameters:
+      seconden: int
+    then:
+      - delay: !lambda 'return seconden * 1000;'
+      - select.set:
+          id: image_override
+          option: "Automatisch"
+
   - id: draw_display
     then:
       - if:
@@ -470,10 +516,10 @@ script:
     then:
       - lambda: |
           const auto timers = id(va).get_timers();
-          auto output_timer = timers.begin()->second;
+          auto output_timer = timers.front();
           for (auto &iterable_timer : timers) {
-            if (iterable_timer.second.is_active && iterable_timer.second.seconds_left <= output_timer.seconds_left) {
-              output_timer = iterable_timer.second;
+            if (iterable_timer.is_active && iterable_timer.seconds_left <= output_timer.seconds_left) {
+              output_timer = iterable_timer;
             }
           }
           id(global_first_active_timer) = output_timer;
@@ -484,7 +530,7 @@ script:
           bool output = false;
           if (timers.size() > 0) {
             for (auto &iterable_timer : timers) {
-              if(iterable_timer.second.is_active) {
+              if(iterable_timer.is_active) {
                 output = true;
               }
             }
@@ -494,10 +540,10 @@ script:
     then:
       - lambda: |
           const auto timers = id(va).get_timers();
-          auto output_timer = timers.begin()->second;
+          auto output_timer = timers.front();
           for (auto &iterable_timer : timers) {
-            if (iterable_timer.second.seconds_left <= output_timer.seconds_left) {
-              output_timer = iterable_timer.second;
+            if (iterable_timer.seconds_left <= output_timer.seconds_left) {
+              output_timer = iterable_timer;
             }
           }
           id(global_first_timer) = output_timer;
@@ -518,14 +564,14 @@ script:
           id(check_if_timers).execute();
           if (id(global_is_timer_active)){
             id(fetch_first_active_timer).execute();
-            int active_pixels = round( 320 * id(global_first_active_timer).seconds_left / max(id(global_first_active_timer).total_seconds , static_cast<uint32_t>(1)) );
+            int active_pixels = round( 240 * id(global_first_active_timer).seconds_left / max(id(global_first_active_timer).total_seconds , static_cast<uint32_t>(1)) );
             if (active_pixels > 0){
               id(s3_box_lcd).filled_rectangle(0 , 225 , 240 , 15 , Color::WHITE );
               id(s3_box_lcd).filled_rectangle(0 , 226 , active_pixels , 13 , id(active_timer_color) );
             }
           } else if (id(global_is_timer)){
             id(fetch_first_timer).execute();
-            int active_pixels = round( 320 * id(global_first_timer).seconds_left / max(id(global_first_timer).total_seconds , static_cast<uint32_t>(1)));
+            int active_pixels = round( 240 * id(global_first_timer).seconds_left / max(id(global_first_timer).total_seconds , static_cast<uint32_t>(1)));
             if (active_pixels > 0){
               id(s3_box_lcd).filled_rectangle(0 , 225 , 240 , 15 , Color::WHITE );
               id(s3_box_lcd).filled_rectangle(0 , 226 , active_pixels , 13 , id(paused_timer_color) );
@@ -563,7 +609,7 @@ script:
             and:
               - not:
                   - voice_assistant.is_running:
-              - lambda: return id(wake_word_engine_location).state == "On device";
+              - lambda: return id(wake_word_engine_location).current_option() == "On device";
           then:
             - lambda: id(va).set_use_wake_word(false);
             - micro_wake_word.start:
@@ -572,7 +618,7 @@ script:
             and:
               - not:
                   - voice_assistant.is_running:
-              - lambda: return id(wake_word_engine_location).state == "In Home Assistant";
+              - lambda: return id(wake_word_engine_location).current_option() == "In Home Assistant";
           then:
             - lambda: id(va).set_use_wake_word(true);
             - voice_assistant.start_continuous:
@@ -581,13 +627,13 @@ script:
     then:
       - if:
           condition:
-            lambda: return id(wake_word_engine_location).state == "In Home Assistant";
+            lambda: return id(wake_word_engine_location).current_option() == "In Home Assistant";
           then:
             - lambda: id(va).set_use_wake_word(false);
             - voice_assistant.stop:
       - if:
           condition:
-            lambda: return id(wake_word_engine_location).state == "On device";
+            lambda: return id(wake_word_engine_location).current_option() == "On device";
           then:
             - micro_wake_word.stop:
   # Set the voice assistant phase to idle or muted, depending on if the software mute switch is activated
@@ -655,6 +701,30 @@ switch:
     restore_mode: RESTORE_DEFAULT_ON
 
 select:
+  # Pick which Gaby image the idle screen shows. "Automatisch" = normal idle with blinking.
+  # Voice assistant screens (listening, thinking, replying, ...) always take precedence.
+  - platform: template
+    name: Gaby afbeelding
+    id: image_override
+    icon: "mdi:emoticon-outline"
+    optimistic: true
+    restore_value: false
+    options:
+      - Automatisch
+      - Rust
+      - Knipperen
+      - Luisteren
+      - Denken
+      - Antwoorden
+      - Fout
+      - Timer klaar
+      - Opstarten
+      - Rust 1
+      - Rust 2
+    initial_option: Automatisch
+    on_value:
+      - script.execute: draw_display
+
   - platform: template
     entity_category: config
     name: Wake word engine location
@@ -703,6 +773,15 @@ globals:
     type: bool
     restore_value: no
     initial_value: 'false'
+  # 1 = idle_1, 2 = idle_2; shown until millis() reaches idle_variant_until
+  - id: idle_variant
+    type: int
+    restore_value: no
+    initial_value: '0'
+  - id: idle_variant_until
+    type: uint32_t
+    restore_value: no
+    initial_value: '0'
   - id: init_in_progress
     type: bool
     restore_value: false
@@ -727,6 +806,16 @@ globals:
 image:
   - file: ${blink_illustration_file}
     id: casita_blink
+    resize: 240x240
+    type: RGB
+    transparency: alpha_channel
+  - file: ${idle_1_illustration_file}
+    id: casita_idle_1
+    resize: 240x240
+    type: RGB
+    transparency: alpha_channel
+  - file: ${idle_2_illustration_file}
+    id: casita_idle_2
     resize: 240x240
     type: RGB
     transparency: alpha_channel
@@ -867,9 +956,21 @@ display:
       - id: idle_page
         lambda: |-
           it.fill(id(idle_color));
-          if (id(blink_active)) {
+          // Image chosen in Home Assistant via "Gaby afbeelding" (index matches the option order)
+          auto chosen = id(image_override).active_index();
+          esphome::image::Image *override_images[] = {
+            nullptr, id(casita_idle), id(casita_blink), id(casita_listening), id(casita_thinking),
+            id(casita_replying), id(casita_error), id(casita_timer_finished), id(casita_initializing),
+            id(casita_idle_1), id(casita_idle_2)};
+          if (chosen.has_value() && *chosen > 0 && *chosen < 11) {
+            it.image((it.get_width() / 2), (it.get_height() / 2), override_images[*chosen], ImageAlign::CENTER);
+            id(blink_active) = false;
+          } else if (id(blink_active)) {
             it.image((it.get_width() / 2), (it.get_height() / 2), id(casita_blink), ImageAlign::CENTER);
             id(blink_active) = false;
+          } else if (millis() < id(idle_variant_until)) {
+            it.image((it.get_width() / 2), (it.get_height() / 2),
+                     id(idle_variant) == 1 ? id(casita_idle_1) : id(casita_idle_2), ImageAlign::CENTER);
           } else {
             it.image((it.get_width() / 2), (it.get_height() / 2), id(casita_idle), ImageAlign::CENTER);
           }
@@ -884,17 +985,11 @@ display:
         lambda: |-
           it.fill(id(thinking_color));
           it.image((it.get_width() / 2), (it.get_height() / 2), id(casita_thinking), ImageAlign::CENTER);
-          it.filled_rectangle(20 , 20 , 200 , 30 , Color::WHITE );
-          it.rectangle(20 , 20 , 200 , 30 , Color::BLACK );
-          it.printf(30, 25, id(font_request), Color::BLACK, "%s", id(text_request).state.c_str());
           id(draw_timer_timeline).execute();
       - id: replying_page
         lambda: |-
           it.fill(id(replying_color));
           it.image((it.get_width() / 2), (it.get_height() / 2), id(casita_replying), ImageAlign::CENTER);
-          it.filled_rectangle(20 , 190 , 200 , 30 , Color::WHITE );
-          it.rectangle(20 , 190 , 200 , 30 , Color::BLACK );
-          it.printf(30, 195, id(font_response), Color::BLACK, "%s", id(text_response).state.c_str());
           id(draw_timer_timeline).execute();
       - id: timer_finished_page
         lambda: |-
