@@ -10,12 +10,14 @@
 #   wifi_password: "..."
 # (staat in .gitignore, wordt nooit gecommit)
 #
-# DEVICE_NAME moet de naam zijn die de Ball nu in Home Assistant heeft.
+# De apparaatnaam komt uit de config (name: esphome-web-0bac48).
+# Overschrijven kan met DEVICE_NAME=... ./flash.sh <ip>
 
 set -euo pipefail
 cd "$(dirname "$0")"
 
-DEVICE_NAME="${DEVICE_NAME:-esphome-web-e49598}"
+NAME_ARGS=()
+[[ -n "${DEVICE_NAME:-}" ]] && NAME_ARGS=(-s name "$DEVICE_NAME")
 CONFIG="devices/Spotpear Balls/Ball v2.yaml"
 ESPHOME=".venv/bin/esphome"
 
@@ -36,10 +38,10 @@ done
 [[ -f "devices/Spotpear Balls/secrets.yaml" ]] || { echo "Maak eerst 'devices/Spotpear Balls/secrets.yaml' aan (zie bovenaan dit script)."; exit 1; }
 
 if [[ $CLEAN -eq 1 ]]; then
-  "$ESPHOME" -s name "$DEVICE_NAME" clean "$CONFIG"
+  "$ESPHOME" "${NAME_ARGS[@]}" clean "$CONFIG"
   rm -rf "devices/Spotpear Balls/.esphome/external_files"
 fi
 
 EXTRA=(--no-logs)
 [[ $LOGS -eq 1 ]] && EXTRA=()
-"$ESPHOME" -s name "$DEVICE_NAME" run "$CONFIG" --device "$DEVICE" "${EXTRA[@]}"
+"$ESPHOME" "${NAME_ARGS[@]}" run "$CONFIG" --device "$DEVICE" "${EXTRA[@]}"
