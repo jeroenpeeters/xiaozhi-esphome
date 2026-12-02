@@ -333,6 +333,7 @@ media_player:
 micro_wake_word:
   id: mww
   models:
+    - model: https://github.com/jeroenpeeters/xiaozhi-esphome/raw/main/wake_words/hey_gaby/hey_gaby.json
     - okay_nabu
     - hey_mycroft
     - hey_jarvis
