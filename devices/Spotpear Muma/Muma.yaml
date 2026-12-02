@@ -2,15 +2,15 @@ substitutions:
   name: esphome-web-6199a4
   friendly_name: Xiaozhi Muma
 
-  imagemodel: "Gaby" # (options are: Alfred,Astrobot,Casita,Cybergirl,Dory,EVE,Eyes,Gaby (240x240 only),Girl1,GLaDOS,Guy1,Guy2,Harley,Jarvis,Mario,Max,Prime,Robot,Robotgirl)
+  imagemodel: "Jarvis" # (options are: Alfred,Astrobot,Casita,Dory,EVE,Eyes,Girl1,GLaDOS,Guy1,Guy2,Harley,Jarvis,Mario,Prime,Robot,Robotgirl)
 
-  loading_illustration_file: https://github.com/jeroenpeeters/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/loading.png
-  idle_illustration_file: https://github.com/jeroenpeeters/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/idle.png
-  listening_illustration_file: https://github.com/jeroenpeeters/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/listening.png
-  thinking_illustration_file: https://github.com/jeroenpeeters/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/thinking.png
-  replying_illustration_file: https://github.com/jeroenpeeters/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/replying.png
-  error_illustration_file: https://github.com/jeroenpeeters/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/error.png
-  timer_finished_illustration_file: https://github.com/jeroenpeeters/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/timer_finished.png
+  loading_illustration_file: https://github.com/RealDeco/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/loading.png
+  idle_illustration_file: https://github.com/RealDeco/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/idle.png
+  listening_illustration_file: https://github.com/RealDeco/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/listening.png
+  thinking_illustration_file: https://github.com/RealDeco/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/thinking.png
+  replying_illustration_file: https://github.com/RealDeco/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/replying.png
+  error_illustration_file: https://github.com/RealDeco/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/error.png
+  timer_finished_illustration_file: https://github.com/RealDeco/xiaozhi-esphome/raw/main/images/${imagemodel}/240x240/timer_finished.png
 
   loading_illustration_background_color: "000000"
   idle_illustration_background_color: "000000"
@@ -452,51 +452,52 @@ script:
             - display.page.show: initializing_page
             - component.update: s3_box_lcd
 
+############ 2026.2.0 FIX END ############
   - id: fetch_first_active_timer
     then:
       - lambda: |
-          const auto timers = id(va).get_timers();
-          auto output_timer = timers.begin()->second;
-          for (auto &iterable_timer : timers) {
-            if (iterable_timer.second.is_active && iterable_timer.second.seconds_left <= output_timer.seconds_left) {
-              output_timer = iterable_timer.second;
+          const auto &timers = id(va).get_timers();
+          if (timers.empty()) return;
+
+          auto output_timer = *timers.begin();
+          for (const auto &timer : timers) {
+            if (timer.is_active && timer.seconds_left <= output_timer.seconds_left) {
+              output_timer = timer;
             }
           }
           id(global_first_active_timer) = output_timer;
   - id: check_if_timers_active
     then:
       - lambda: |
-          const auto timers = id(va).get_timers();
+          const auto &timers = id(va).get_timers();
           bool output = false;
-          if (timers.size() > 0) {
-            for (auto &iterable_timer : timers) {
-              if(iterable_timer.second.is_active) {
-                output = true;
-              }
+
+          for (const auto &timer : timers) {
+            if (timer.is_active) {
+              output = true;
+              break;
             }
           }
           id(global_is_timer_active) = output;
   - id: fetch_first_timer
     then:
       - lambda: |
-          const auto timers = id(va).get_timers();
-          auto output_timer = timers.begin()->second;
-          for (auto &iterable_timer : timers) {
-            if (iterable_timer.second.seconds_left <= output_timer.seconds_left) {
-              output_timer = iterable_timer.second;
+          const auto &timers = id(va).get_timers();
+          if (timers.empty()) return;
+
+          auto output_timer = *timers.begin();
+          for (const auto &timer : timers) {
+            if (timer.seconds_left <= output_timer.seconds_left) {
+              output_timer = timer;
             }
           }
           id(global_first_timer) = output_timer;
   - id: check_if_timers
     then:
       - lambda: |
-          const auto timers = id(va).get_timers();
-          bool output = false;
-          if (timers.size() > 0) {
-            output = true;
-          }
-          id(global_is_timer) = output;
-
+          const auto &timers = id(va).get_timers();
+          id(global_is_timer) = !timers.empty();
+############ 2026.2.0 FIX END ############
   - id: draw_timer_timeline
     then:
       - lambda: |
@@ -504,14 +505,14 @@ script:
           id(check_if_timers).execute();
           if (id(global_is_timer_active)){
             id(fetch_first_active_timer).execute();
-            int active_pixels = round( 320 * id(global_first_active_timer).seconds_left / max(id(global_first_active_timer).total_seconds , static_cast<uint32_t>(1)) );
+            int active_pixels = round( 240 * id(global_first_active_timer).seconds_left / max(id(global_first_active_timer).total_seconds , static_cast<uint32_t>(1)) );
             if (active_pixels > 0){
               id(s3_box_lcd).filled_rectangle(0 , 225 , 240 , 15 , Color::WHITE );
               id(s3_box_lcd).filled_rectangle(0 , 226 , active_pixels , 13 , id(active_timer_color) );
             }
           } else if (id(global_is_timer)){
             id(fetch_first_timer).execute();
-            int active_pixels = round( 320 * id(global_first_timer).seconds_left / max(id(global_first_timer).total_seconds , static_cast<uint32_t>(1)));
+            int active_pixels = round( 240 * id(global_first_timer).seconds_left / max(id(global_first_timer).total_seconds , static_cast<uint32_t>(1)));
             if (active_pixels > 0){
               id(s3_box_lcd).filled_rectangle(0 , 225 , 240 , 15 , Color::WHITE );
               id(s3_box_lcd).filled_rectangle(0 , 226 , active_pixels , 13 , id(paused_timer_color) );

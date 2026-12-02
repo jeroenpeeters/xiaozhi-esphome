@@ -18,7 +18,7 @@ cd "$(dirname "$0")"
 
 NAME_ARGS=()
 [[ -n "${DEVICE_NAME:-}" ]] && NAME_ARGS=(-s name "$DEVICE_NAME")
-CONFIG="devices/Spotpear Balls/Ball v2.yaml"
+CONFIG="devices/Spotpear Balls/Ball_v2.yaml"
 ESPHOME=".venv/bin/esphome"
 
 if [[ $# -lt 1 ]]; then
