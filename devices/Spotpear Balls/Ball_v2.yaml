@@ -518,6 +518,7 @@ voice_assistant:
   auto_gain: 31dBFS
   volume_multiplier: 2.0
   on_listening:
+    - script.execute: led_listening_on  # this fork: LED green while listening
     - lambda: id(voice_assistant_phase) = ${voice_assist_listening_phase_id};
     - text_sensor.template.publish:
         id: text_request
@@ -527,6 +528,7 @@ voice_assistant:
         state: "..."
     - script.execute: draw_display
   on_stt_vad_end:
+    - script.execute: led_listening_off  # this fork
     - lambda: id(voice_assistant_phase) = ${voice_assist_thinking_phase_id};
     - script.execute: draw_display
   on_stt_end:
@@ -541,6 +543,7 @@ voice_assistant:
     - lambda: id(voice_assistant_phase) = ${voice_assist_replying_phase_id};
     - script.execute: draw_display
   on_end:
+    - script.execute: led_listening_off  # this fork
     - wait_until:
         condition:
           - media_player.is_announcing:
@@ -566,6 +569,7 @@ voice_assistant:
         id: text_response
         state: ""
   on_error:
+    - script.execute: led_listening_off  # this fork
     - if:
         condition:
           lambda: return !id(init_in_progress);
@@ -641,6 +645,52 @@ script:
             - component.update: s3_box_lcd
             - delay: ${idle_variant_ms}ms
       # No reset to the plain idle image here: the next moment starts right away and redraws.
+
+  # This fork: LED green while the microphone is listening, then back to how it was.
+  # Runs fully on the device (no Home Assistant / AI involved).
+  - id: led_listening_on
+    then:
+      - if:
+          condition:
+            lambda: 'return !id(led_listening);'
+          then:
+            - lambda: |-
+                auto &v = id(led).remote_values;
+                id(led_was_on) = v.is_on();
+                id(led_saved_red) = v.get_red();
+                id(led_saved_green) = v.get_green();
+                id(led_saved_blue) = v.get_blue();
+                id(led_saved_brightness) = v.get_brightness();
+                id(led_listening) = true;
+            - light.turn_on:
+                id: led
+                red: 0%
+                green: 100%
+                blue: 0%
+                brightness: 100%
+                transition_length: 0s
+  - id: led_listening_off
+    then:
+      - if:
+          condition:
+            lambda: 'return id(led_listening);'
+          then:
+            - lambda: 'id(led_listening) = false;'
+            - if:
+                condition:
+                  lambda: 'return id(led_was_on);'
+                then:
+                  - light.turn_on:
+                      id: led
+                      red: !lambda 'return id(led_saved_red);'
+                      green: !lambda 'return id(led_saved_green);'
+                      blue: !lambda 'return id(led_saved_blue);'
+                      brightness: !lambda 'return id(led_saved_brightness);'
+                      transition_length: 0s
+                else:
+                  - light.turn_off:
+                      id: led
+                      transition_length: 0s
 
   # Return the idle screen to automatic after a timed toon_afbeelding action
   - id: reset_image_override
@@ -1033,6 +1083,31 @@ select:
                         - micro_wake_word.start
 
 globals:
+  # This fork: LED state saved while listening (restored afterwards)
+  - id: led_listening
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+  - id: led_was_on
+    type: bool
+    restore_value: no
+    initial_value: 'false'
+  - id: led_saved_red
+    type: float
+    restore_value: no
+    initial_value: '1.0'
+  - id: led_saved_green
+    type: float
+    restore_value: no
+    initial_value: '1.0'
+  - id: led_saved_blue
+    type: float
+    restore_value: no
+    initial_value: '1.0'
+  - id: led_saved_brightness
+    type: float
+    restore_value: no
+    initial_value: '1.0'
   # Idle animation (this fork): 0 = none, 1 = idle_1, 2 = idle_2, 3 = blink, 4 = open eyes during a blink series
   - id: blinks_left
     type: int
